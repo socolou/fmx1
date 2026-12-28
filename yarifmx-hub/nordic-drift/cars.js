@@ -166,7 +166,6 @@ export function createDriftCar(scene, THREE, trackCurve, log = null) {
 
   function findOverrideForEntry(key, name, overrides) {
     if (overrides[key]) return overrides[key];
-    // Поддержка ключей вида "Name__undefined" из старого экспорта
     const legacyKey = `${name}__undefined`;
     if (overrides[legacyKey]) return overrides[legacyKey];
     const byName = meshNameIndex.get(name);
@@ -423,4 +422,71 @@ export function createDriftCar(scene, THREE, trackCurve, log = null) {
     state.velZ += (newFwdZ * dotFwd - state.velZ) * grip;
 
     const drag = handbrake ? CAR_CONFIG.dragHandbrake : CAR_CONFIG.dragNormal;
-    state.velX *= drag; state.
+    state.velX *= drag;
+    state.velZ *= drag;
+
+    car.position.x += state.velX;
+    car.position.z += state.velZ;
+    car.rotation.y = state.yaw;
+
+    frontPivots.forEach((p) => {
+      p.rotation.y = state.steerAngle * CAR_CONFIG.wheelMaxSteerAngle;
+    });
+
+    const spinDelta = nextSpeed * dirSign * CAR_CONFIG.wheelSpinMultiplier;
+    spinWheels.forEach((w) => {
+      w.rotation.x += spinDelta;
+    });
+
+    const rightX = Math.cos(state.yaw), rightZ = -Math.sin(state.yaw);
+    const sideVel = Math.abs(state.velX * rightX + state.velZ * rightZ);
+    const isDrifting = nextSpeed > CAR_CONFIG.driftMinSpeed && sideVel > CAR_CONFIG.driftMinSideVel;
+
+    if (isDrifting) {
+      state.currentCombo += sideVel * CAR_CONFIG.driftScoreMultiplier;
+      state.driftScore += sideVel * CAR_CONFIG.driftScoreMultiplier * 0.25;
+      if (Math.random() < 0.65) {
+        const rearX = car.position.x - newFwdX * 1.48;
+        const rearZ = car.position.z - newFwdZ * 1.48;
+        spawnSmoke(rearX + rightX * 0.85, rearZ + rightZ * 0.85, Math.min(1.2, sideVel * 2));
+        spawnSmoke(rearX - rightX * 0.85, rearZ - rightZ * 0.85, Math.min(1.2, sideVel * 2));
+      }
+    } else {
+      state.currentCombo = 0;
+    }
+
+    for (let i = state.smokePool.length - 1; i >= 0; i--) {
+      const s = state.smokePool[i];
+      s.life -= 0.025;
+      s.m.scale.addScalar(s.grow);
+      s.m.position.y += 0.015;
+      if (s.material?.opacity !== undefined) s.material.opacity = Math.max(0, s.life * CAR_CONFIG.smokeOpacity);
+      if (s.m.material) s.m.material.opacity = Math.max(0, s.life * CAR_CONFIG.smokeOpacity);
+      if (s.life <= 0) {
+        scene.remove(s.m);
+        s.m.material?.dispose();
+        state.smokePool.splice(i, 1);
+      }
+    }
+
+    return {
+      speedKmh: Math.round(nextSpeed * CAR_CONFIG.speedometerScale),
+      driftScore: Math.round(state.driftScore),
+      currentCombo: Math.round(state.currentCombo),
+      isDrifting,
+    };
+  }
+
+  return {
+    car,
+    ready,
+    state,
+    reset,
+    update,
+    toggleLights,
+    applyConfig,
+    applyMeshOverrides,
+    resetMeshToStock,
+    getMeshList,
+  };
+}
