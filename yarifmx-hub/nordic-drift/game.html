@@ -1,0 +1,332 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+  <title>Nordic Drift — YARIFMX</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+    body { overflow: hidden; background: #1d242e; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color: #f0f4f8; }
+    canvas { display: block; width: 100vw; height: 100vh; touch-action: none; }
+    #output-panel {
+      position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%);
+      width: min(560px, 92vw); max-height: 72vh;
+      background: rgba(10, 16, 26, 0.92); backdrop-filter: blur(12px);
+      border: 1px solid rgba(92, 225, 230, 0.45); border-radius: 14px;
+      padding: 14px 16px; z-index: 40; display: flex; flex-direction: column; gap: 10px;
+      box-shadow: 0 18px 50px rgba(0, 0, 0, 0.55);
+    }
+    #output-panel.minimized { left: 18px; top: 96px; transform: none; width: 220px; max-height: none; padding: 8px 12px; }
+    #output-panel.minimized #output-log, #output-panel.minimized #output-phase { display: none; }
+    .out-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+    .out-title { font-size: 12px; font-weight: 800; letter-spacing: 0.08em; color: #5ce1e6; }
+    .out-btns { display: flex; gap: 6px; }
+    .out-btn {
+      background: rgba(255,255,255,0.1); border: 1px solid rgba(255,255,255,0.2);
+      color: #fff; border-radius: 7px; padding: 3px 8px; font-size: 11px; cursor: pointer;
+    }
+    .out-btn:hover { background: rgba(92,225,230,0.25); }
+    #output-phase { font-size: 13px; font-weight: 700; color: #ffbe55; }
+    #output-log {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 11.5px; line-height: 1.48; overflow-y: auto; max-height: 46vh;
+      padding-right: 4px; display: flex; flex-direction: column; gap: 3px;
+    }
+    .log-ok { color: #8ff0b8; }
+    .log-warn { color: #ffd166; }
+    .log-err { color: #ff7b7b; }
+    .log-info { color: #b8d8f8; }
+    #hud { position: fixed; inset: 0; pointer-events: none; display: flex; flex-direction: column; justify-content: space-between; padding: 18px; }
+    .top-bar, .bottom-bar { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+    .bottom-bar { align-items: flex-end; }
+    .card {
+      background: rgba(14, 22, 34, 0.58); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+      border: 1px solid rgba(255, 255, 255, 0.14); border-radius: 14px; padding: 12px 16px;
+    }
+    .title { font-size: 16px; font-weight: 800; letter-spacing: 0.08em; }
+    .sub { font-size: 11px; opacity: 0.72; margin-top: 2px; }
+    .menu-link { display: inline-block; margin-top: 6px; font-size: 11px; color: #5ce1e6; text-decoration: none; pointer-events: auto; font-weight: 700; }
+    .drift-box { text-align: right; min-width: 140px; }
+    .drift-label { font-size: 10px; letter-spacing: 0.12em; opacity: 0.7; }
+    .drift-val { font-size: 26px; font-weight: 900; color: #5ce1e6; line-height: 1.1; }
+    .drift-combo { font-size: 12px; color: #ffbe55; font-weight: 700; min-height: 16px; }
+    .speed-val { font-size: 40px; font-weight: 900; line-height: 1; }
+    .speed-unit { font-size: 12px; opacity: 0.75; margin-left: 4px; }
+    .hints { font-size: 11px; opacity: 0.82; line-height: 1.5; }
+    .hints kbd { background: rgba(255,255,255,0.14); padding: 1px 6px; border-radius: 5px; font-weight: 700; }
+    #touch-controls { position: fixed; inset: auto 0 14px 0; padding: 0 14px; display: none; justify-content: space-between; pointer-events: none; z-index: 10; }
+    .touch-group { display: flex; gap: 10px; pointer-events: auto; }
+    .tbtn { width: 60px; height: 60px; border-radius: 50%; background: rgba(14, 22, 34, 0.65); border: 1px solid rgba(255,255,255,0.22); color: #fff; font-size: 20px; font-weight: 800; display: flex; align-items: center; justify-content: center; touch-action: none; }
+    .tbtn.active { background: rgba(92, 225, 230, 0.45); border-color: #5ce1e6; }
+    @media (hover: none) and (pointer: coarse) { #touch-controls { display: flex; } .hints { display: none; } .bottom-bar { margin-bottom: 72px; } }
+  </style>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="output-panel">
+    <div class="out-head">
+      <div class="out-title">OUTPUT LOG // NORDIC DRIFT</div>
+      <div class="out-btns">
+        <button class="out-btn" id="out-toggle">Свернуть</button>
+        <button class="out-btn" id="out-hide">Скрыть</button>
+      </div>
+    </div>
+    <div id="output-phase">Инициализация...</div>
+    <div id="output-log"></div>
+  </div>
+
+  <div id="hud">
+    <div class="top-bar">
+      <div class="card">
+        <div class="title">NORDIC DRIFT</div>
+        <div class="sub">Norwegian Forest • YARIFMX</div>
+        <a class="menu-link" href="../index.html">← В селектор</a>
+      </div>
+      <div class="card drift-box">
+        <div class="drift-label">DRIFT SCORE</div>
+        <div class="drift-val" id="score">0</div>
+        <div class="drift-combo" id="combo"></div>
+      </div>
+    </div>
+    <div class="bottom-bar">
+      <div class="card"><span class="speed-val" id="speed">0</span><span class="speed-unit">KM/H</span></div>
+      <div class="card hints"><kbd>WASD / ЦЫФВ</kbd> езда • <kbd>Space</kbd> ручник • <kbd>Drag</kbd> обзор • <kbd>C / С</kbd> камера • <kbd>L / Д</kbd> фары • <kbd>R / К</kbd> рестарт</div>
+    </div>
+  </div>
+  <div id="touch-controls">
+    <div class="touch-group"><div class="tbtn" data-key="left">◀</div><div class="tbtn" data-key="right">▶</div></div>
+    <div class="touch-group"><div class="tbtn" data-key="brake">⏣</div><div class="tbtn" data-key="down">▼</div><div class="tbtn" data-key="up">▲</div></div>
+  </div>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { createNordicWorld } from './world.js';
+    import { createDriftCar, CAR_CONFIG } from './cars.js';
+    import { GRAPHICS_CONFIG, createGraphicsPanel } from './graphics.js';
+
+    const GAME_CONFIG = {
+      outputWindowEnabled: true,
+      outputAutoHideOnReady: false,
+
+      fov: 60,
+      pixelRatioCap: 2,
+
+      camDistFar: 12.2,
+      camHeightFar: 4.8,
+      camDistNear: 5.1,
+      camHeightNear: 2.35,
+      camFollowLerp: 0.11,
+      camLookAhead: 4.5,
+      camLookHeight: 1.25,
+
+      orbitSensitivityX: 0.0065,
+      orbitSensitivityY: 0.0045,
+      orbitPitchMin: -0.35,
+      orbitPitchMax: 0.65,
+      orbitReturnDelayFrames: 90,
+      orbitReturnLerp: 0.94,
+
+      snowFallSpeed: 0.11,
+      snowMinY: 1.8,
+      snowRespawnMinY: 38,
+      snowRespawnRandY: 14,
+      snowRadiusMin: 14,
+      snowRadiusRange: 95,
+    };
+
+    const panelEl = document.getElementById('output-panel');
+    const phaseEl = document.getElementById('output-phase');
+    const logEl = document.getElementById('output-log');
+    const toggleBtn = document.getElementById('out-toggle');
+    const hideBtn = document.getElementById('out-hide');
+
+    if (!GAME_CONFIG.outputWindowEnabled) panelEl.style.display = 'none';
+    toggleBtn.addEventListener('click', () => {
+      panelEl.classList.toggle('minimized');
+      toggleBtn.textContent = panelEl.classList.contains('minimized') ? 'Развернуть' : 'Свернуть';
+    });
+    hideBtn.addEventListener('click', () => { panelEl.style.display = 'none'; });
+
+    function outLog(msg, level = 'info') {
+      const t = new Date().toLocaleTimeString('ru-RU', { hour12: false });
+      const line = document.createElement('div');
+      line.className = `log-${level}`;
+      line.textContent = `[${t}] ${msg}`;
+      logEl.appendChild(line);
+      logEl.scrollTop = logEl.scrollHeight;
+      if (level === 'err' || level === 'warn') panelEl.style.display = 'flex';
+    }
+    function setPhase(msg) { phaseEl.textContent = msg; outLog(msg, 'info'); }
+
+    if (location.protocol === 'file:') {
+      outLog('ВНИМАНИЕ: открыто через file:// — модули/GLB могут блокироваться.', 'err');
+    } else {
+      outLog(`Протокол: ${location.protocol}//${location.host}`, 'ok');
+    }
+
+    window.addEventListener('error', (e) => {
+      outLog(`ERROR: ${e.message} (${e.filename || ''}:${e.lineno || ''})`, 'err');
+      setPhase('Ошибка выполнения');
+    });
+    window.addEventListener('unhandledrejection', (e) => {
+      outLog(`PROMISE ERROR: ${e.reason?.message || e.reason || 'unknown'}`, 'err');
+      setPhase('Ошибка загрузки');
+    });
+
+    setPhase('Создаём сцену и WebGLRenderer...');
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera(GAME_CONFIG.fov, innerWidth / innerHeight, 0.25, 420);
+    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    renderer.setSize(innerWidth, innerHeight);
+    renderer.setPixelRatio(Math.min(devicePixelRatio, GAME_CONFIG.pixelRatioCap));
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = GRAPHICS_CONFIG.exposure;
+    document.body.appendChild(renderer.domElement);
+    outLog('WebGLRenderer готов', 'ok');
+
+    setPhase('Генерируем мир и шоссе...');
+    const world = createNordicWorld(scene, THREE, outLog);
+
+    setPhase('Собираем шасси и колёса...');
+    const driftCar = createDriftCar(scene, THREE, world.trackCurve, outLog);
+
+    createGraphicsPanel(renderer, scene, GRAPHICS_CONFIG, driftCar, CAR_CONFIG);
+    outLog('Панель графики, мешей и слотов подключена', 'ok');
+
+    const keys = {};
+    let camMode = 0;
+    let isDragging = false, lastX = 0, lastY = 0, orbitYaw = 0, orbitPitch = 0, returnTimer = 0;
+
+    function clearInput() {
+      for (const k of Object.keys(keys)) keys[k] = false;
+      isDragging = false;
+      document.querySelectorAll('.tbtn.active').forEach((b) => b.classList.remove('active'));
+    }
+
+    window.addEventListener('contextmenu', (e) => e.preventDefault());
+    window.addEventListener('dragstart', (e) => e.preventDefault());
+    window.addEventListener('blur', clearInput);
+    document.addEventListener('visibilitychange', () => { if (document.hidden) clearInput(); });
+    window.addEventListener('pointerdown', (e) => { if (e.button === 2 || e.button === 1) clearInput(); });
+
+    renderer.domElement.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return;
+      isDragging = true; lastX = e.clientX; lastY = e.clientY;
+    });
+    addEventListener('pointermove', (e) => {
+      if (!isDragging) return;
+      orbitYaw -= (e.clientX - lastX) * GAME_CONFIG.orbitSensitivityX;
+      orbitPitch = Math.max(GAME_CONFIG.orbitPitchMin, Math.min(GAME_CONFIG.orbitPitchMax, orbitPitch + (e.clientY - lastY) * GAME_CONFIG.orbitSensitivityY));
+      lastX = e.clientX; lastY = e.clientY;
+      returnTimer = GAME_CONFIG.orbitReturnDelayFrames;
+    });
+    addEventListener('pointerup', () => { isDragging = false; });
+    addEventListener('pointercancel', clearInput);
+
+    function isPressed(codes, ruChars) { return codes.some((c) => keys[c]) || ruChars.some((ch) => keys[ch]); }
+
+    addEventListener('keydown', (e) => {
+      const code = e.code, ch = (e.key || '').toLowerCase();
+      keys[code] = true; keys[ch] = true;
+      if (code === 'KeyC' || ch === 'с') { camMode = (camMode + 1) % 2; orbitYaw = 0; orbitPitch = 0; }
+      if (code === 'KeyL' || ch === 'д') driftCar.toggleLights();
+      if (code === 'KeyR' || ch === 'к') { driftCar.reset(); orbitYaw = 0; orbitPitch = 0; }
+    });
+    addEventListener('keyup', (e) => { keys[e.code] = false; keys[(e.key || '').toLowerCase()] = false; });
+
+    document.querySelectorAll('.tbtn').forEach((btn) => {
+      const map = { left: 'ArrowLeft', right: 'ArrowRight', up: 'ArrowUp', down: 'ArrowDown', brake: 'Space' };
+      const code = map[btn.dataset.key];
+      const on = (e) => { e.preventDefault(); keys[code] = true; btn.classList.add('active'); };
+      const off = (e) => { e.preventDefault(); keys[code] = false; btn.classList.remove('active'); };
+      btn.addEventListener('touchstart', on, { passive: false });
+      btn.addEventListener('touchend', off, { passive: false });
+      btn.addEventListener('touchcancel', off, { passive: false });
+      btn.addEventListener('pointerdown', on); btn.addEventListener('pointerup', off); btn.addEventListener('pointercancel', off); btn.addEventListener('mouseleave', off);
+    });
+
+    const scoreEl = document.getElementById('score');
+    const comboEl = document.getElementById('combo');
+    const speedEl = document.getElementById('speed');
+
+    Promise.all([world.ready, driftCar.ready]).then(([wInfo, cOk]) => {
+      setPhase(cOk ? 'Готово к заезду' : 'Готово (запасной кузов)');
+      outLog(`Итог: деревьев GLB=${wInfo.glbLoaded}, кузов GLB=${cOk ? 'OK' : 'FALLBACK'}`, cOk ? 'ok' : 'warn');
+      if (GAME_CONFIG.outputAutoHideOnReady && cOk) { panelEl.classList.add('minimized'); toggleBtn.textContent = 'Развернуть'; }
+    });
+
+    let frameCount = 0;
+    function animate() {
+      requestAnimationFrame(animate);
+      frameCount++;
+      if (frameCount === 1) outLog('Первый кадр отрисован — цикл запущен', 'ok');
+
+      const info = driftCar.update({
+        forward: isPressed(['KeyW', 'ArrowUp'], ['ц']),
+        backward: isPressed(['KeyS', 'ArrowDown'], ['ы']),
+        left: isPressed(['KeyA', 'ArrowLeft'], ['ф']),
+        right: isPressed(['KeyD', 'ArrowRight'], ['в']),
+        brake: !!keys['Space'],
+      });
+
+      scoreEl.textContent = info.driftScore.toLocaleString('ru-RU');
+      comboEl.textContent = info.currentCombo > 0 ? `DRIFT +${info.currentCombo}` : '';
+      speedEl.textContent = info.speedKmh;
+
+      if (!isDragging) {
+        if (returnTimer > 0) returnTimer--;
+        else { orbitYaw *= GAME_CONFIG.orbitReturnLerp; orbitPitch *= GAME_CONFIG.orbitReturnLerp; }
+      }
+
+      if (world.backdrop) world.backdrop.position.set(driftCar.car.position.x, 0, driftCar.car.position.z);
+
+      const sPos = world.snowGeo.attributes.position.array;
+      for (let i = 0; i < world.snowCount; i++) {
+        sPos[i * 3 + 1] -= GAME_CONFIG.snowFallSpeed;
+        if (sPos[i * 3 + 1] < GAME_CONFIG.snowMinY) {
+          sPos[i * 3 + 1] = GAME_CONFIG.snowRespawnMinY + Math.random() * GAME_CONFIG.snowRespawnRandY;
+          const r = GAME_CONFIG.snowRadiusMin + Math.random() * GAME_CONFIG.snowRadiusRange;
+          const a = Math.random() * Math.PI * 2;
+          sPos[i * 3] = Math.cos(a) * r; sPos[i * 3 + 2] = Math.sin(a) * r;
+        }
+      }
+      world.snowPoints.position.set(driftCar.car.position.x, 0, driftCar.car.position.z);
+      world.snowGeo.attributes.position.needsUpdate = true;
+
+      const baseAngle = Math.atan2(info.fwdX, info.fwdZ) + Math.PI + orbitYaw;
+      const camDist = camMode === 0 ? GAME_CONFIG.camDistFar : GAME_CONFIG.camDistNear;
+      const camHeight = (camMode === 0 ? GAME_CONFIG.camHeightFar : GAME_CONFIG.camHeightNear) + orbitPitch * 4.2;
+
+      const targetCam = new THREE.Vector3(
+        driftCar.car.position.x + Math.sin(baseAngle) * camDist,
+        Math.max(1.4, driftCar.car.position.y + camHeight),
+        driftCar.car.position.z + Math.cos(baseAngle) * camDist
+      );
+      camera.position.lerp(targetCam, GAME_CONFIG.camFollowLerp);
+      camera.lookAt(
+        driftCar.car.position.x + info.fwdX * GAME_CONFIG.camLookAhead,
+        driftCar.car.position.y + GAME_CONFIG.camLookHeight,
+        driftCar.car.position.z + info.fwdZ * GAME_CONFIG.camLookAhead
+      );
+      renderer.render(scene, camera);
+    }
+
+    addEventListener('resize', () => {
+      camera.aspect = innerWidth / innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(innerWidth, innerHeight);
+    });
+
+    animate();
+  </script>
+</body>
+</html>
